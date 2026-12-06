@@ -65,13 +65,6 @@ export default {
         </div>
       </div>
 
-      ${store.canRecopy ? `
-      <div class="section-head"><h2>הגרסה הקודמת</h2></div>
-      <div class="card">
-        <p class="small muted">הגרסה החדשה שומרת את הנתונים בנפרד, והאפליקציה הישנה לא מושפעת ממנה. בכניסה הראשונה הועתקו אליה הנתונים מהגרסה הישנה. אם המשכת להזין נתונים באפליקציה הישנה — אפשר להעתיק שוב.</p>
-        <button class="btn ghost" data-click="recopyV1">${icon('download', 18)} העתקה מחדש מהגרסה הישנה</button>
-      </div>` : ''}
-
       <div class="section-head"><h2>חשבון</h2></div>
       <div class="card">
         <div class="set-row"><span><b>מחובר כ־</b><small dir="ltr">${esc(store.state.user?.email || '')}</small></span>
@@ -106,11 +99,6 @@ Object.assign(actions, {
     store.saveSettings({ customCats: cc });
   },
   signOut: () => store.auth.signOut(),
-  async recopyV1() {
-    const ok = await confirmDialog('התנועות, פרטי הנכס, היסטוריית השווי, עלויות הרכישה והיתרות בגרסה הזו יוחלפו בעותק עדכני מהגרסה הישנה. מסלולי משכנתא ותנועות קבועות שהגדרת כאן יישארו. האפליקציה הישנה לא משתנה.', { title: 'העתקה מחדש', confirmText: 'העתקה', danger: true });
-    if (!ok) return;
-    try { const n = await store.recopyFromV1(); toast(`הועתקו ${n} רשומות`); } catch (e) {}
-  },
 
   exportJSON() {
     const backup = { _app: 'mortgage-home-manager', _version: APP_VERSION, _exported: new Date().toISOString(), _settings: store.state.settings };

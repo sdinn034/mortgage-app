@@ -66,7 +66,7 @@ export const store = {
           }
           unsubs.push(backend.watchSettings(s => { state.settings = normalizeSettings(s); state.loaded.add('settings'); notify(); afterLoad(); }, err));
         };
-        Promise.resolve(backend.prepare ? backend.prepare() : null).finally(start);
+        start();
       } else {
         onAuthChange(user);
       }
@@ -87,8 +87,6 @@ export const store = {
   update: (c, id, d) => guard(backend.update(c, id, d)),
   remove: (c, id) => guard(backend.remove(c, id)),
   bulk: (cols, opts) => guard(backend.bulk(cols, opts)),
-  get canRecopy() { return !!(backend && backend.recopyFromV1); },
-  recopyFromV1: () => guard(backend.recopyFromV1()),
   async saveSettings(patch) {
     Object.assign(state.settings, patch);
     notify();
@@ -158,7 +156,7 @@ async function guard(p) {
   try { return await p; } catch (e) { err(e); throw e; }
 }
 
-/* ---------- one-time migration from v1 + recurring generation ---------- */
+/* ---------- one-time upgrade of older-format records (e.g. from an imported backup) + recurring generation ---------- */
 let migrating = false;
 let lastRecurringRun = '';
 async function afterLoad() {

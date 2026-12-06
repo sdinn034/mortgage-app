@@ -1,17 +1,13 @@
 /* ============================================================
-   Firebase backend (Auth + Firestore), same Firebase project and
-   login as the previous version — but this version keeps its data
-   SEPARATELY, so the old app and its data are never changed:
-     old app:  users/{uid}/{collection}/...
-     this app: users/{uid}/apps/v2/{collection}/...
-   On the first login the old data is copied (read-only) into v2.
+   Firebase backend (Auth + Firestore).
+   All of this app's data lives under users/{uid}/apps/v2/...
    ============================================================ */
 import {
   initializeApp,
   getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword,
   GoogleAuthProvider, signInWithPopup, signInWithRedirect, signOut, sendPasswordResetEmail,
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
-  collection, doc, onSnapshot, addDoc, setDoc, updateDoc, deleteDoc, getDocs, getDoc,
+  collection, doc, onSnapshot, addDoc, setDoc, updateDoc, deleteDoc, getDocs,
   serverTimestamp, writeBatch,
 } from './vendor/firebase.js'; // Firebase SDK 10.12.2, bundled locally
 import { FIREBASE_CONFIG } from './config.js';
@@ -27,24 +23,7 @@ const ROOT = () => ['users', uid, 'apps', 'v2'];
 const colRef = (name) => collection(db, ...ROOT(), name);
 const docRef = (name, id) => doc(db, ...ROOT(), name, id);
 const settingsRef = () => doc(db, ...ROOT(), 'settings', 'general');
-const markerRef = () => doc(db, ...ROOT());
 
-// the previous version's data — only ever READ, never written
-const V1_COLLECTIONS = ['transactions', 'purchaseExpenses', 'properties', 'propertyValueHistory', 'mortgageHistory'];
-const v1Col = (name) => collection(db, 'users', uid, name);
-const v1Settings = () => doc(db, 'users', uid, 'settings', 'general');
-
-async function readV1() {
-  const cols = {};
-  let count = 0;
-  for (const c of V1_COLLECTIONS) {
-    const snap = await getDocs(v1Col(c));
-    cols[c] = snapToList(snap);
-    count += cols[c].length;
-  }
-  const s = await getDoc(v1Settings());
-  return { cols, count, settings: s.exists() ? s.data() : null };
-}
 
 const snapToList = (snap) => snap.docs.map(d => ({ id: d.id, ...d.data({ serverTimestamps: 'estimate' }) }));
 const clean = (o) => JSON.parse(JSON.stringify(o, (k, v) => (v === undefined ? null : v)));
@@ -56,29 +35,6 @@ export default {
       uid = user ? user.uid : null;
       cb(user ? { uid: user.uid, email: user.email || user.displayName || '' } : null);
     });
-  },
-  /** Before the first listener: copy the old version's data once. */
-  async prepare() {
-    try {
-      const marker = await getDoc(markerRef());
-      if (marker.exists()) return;
-      const v1 = await readV1();
-      if (v1.count) await this.bulk(v1.cols);
-      if (v1.settings) {
-        const { externalAsIncome, customCats, mortgageEstimate, mortgageMode } = v1.settings;
-        await setDoc(settingsRef(), clean({ externalAsIncome: !!externalAsIncome, customCats: customCats || {}, mortgageEstimate: mortgageEstimate || null, mortgageMode: mortgageMode || 'off', migratedV2: false }), { merge: true });
-      }
-      await setDoc(markerRef(), { copiedFromV1At: serverTimestamp(), copiedCount: v1.count });
-    } catch (e) {
-      console.warn('first-run copy skipped (will retry next time)', e);
-    }
-  },
-  /** Replace this version's copy of the old data with a fresh copy (tracks & recurring rules are kept). */
-  async recopyFromV1() {
-    const v1 = await readV1();
-    await this.bulk(v1.cols, { wipe: true });
-    await setDoc(markerRef(), { copiedFromV1At: serverTimestamp(), copiedCount: v1.count });
-    return v1.count;
   },
   signIn: (email, pass) => signInWithEmailAndPassword(auth, email, pass),
   signUp: (email, pass) => createUserWithEmailAndPassword(auth, email, pass),
