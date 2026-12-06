@@ -58,12 +58,18 @@ export const store = {
       COLLECTIONS.forEach(c => (state[c] = []));
       state.settings = structuredClone(DEFAULT_SETTINGS);
       if (user) {
-        for (const c of COLLECTIONS) {
-          unsubs.push(backend.watch(c, list => { state[c] = list; state.loaded.add(c); notify(); afterLoad(); }, err));
-        }
-        unsubs.push(backend.watchSettings(s => { state.settings = normalizeSettings(s); state.loaded.add('settings'); notify(); afterLoad(); }, err));
+        onAuthChange(user);
+        const start = () => {
+          if (state.user !== user) return; // signed out meanwhile
+          for (const c of COLLECTIONS) {
+            unsubs.push(backend.watch(c, list => { state[c] = list; state.loaded.add(c); notify(); afterLoad(); }, err));
+          }
+          unsubs.push(backend.watchSettings(s => { state.settings = normalizeSettings(s); state.loaded.add('settings'); notify(); afterLoad(); }, err));
+        };
+        Promise.resolve(backend.prepare ? backend.prepare() : null).finally(start);
+      } else {
+        onAuthChange(user);
       }
-      onAuthChange(user);
       notify();
     });
   },
@@ -81,6 +87,8 @@ export const store = {
   update: (c, id, d) => guard(backend.update(c, id, d)),
   remove: (c, id) => guard(backend.remove(c, id)),
   bulk: (cols, opts) => guard(backend.bulk(cols, opts)),
+  get canRecopy() { return !!(backend && backend.recopyFromV1); },
+  recopyFromV1: () => guard(backend.recopyFromV1()),
   async saveSettings(patch) {
     Object.assign(state.settings, patch);
     notify();

@@ -3,7 +3,7 @@
    • App files: network-first (so updates arrive), cache fallback.
    • Everything else cross-origin (login, database) is never touched.
    ============================================================ */
-const VERSION = 'mhm-v2.0.0';
+const VERSION = 'mhm-v2.0.1';
 const SHELL = [
   './', './index.html', './manifest.json', './icon-192.png', './icon-512.png', './css/app.css',
   './js/app.js', './js/actions.js', './js/store.js', './js/ui.js', './js/charts.js', './js/mortgage.js',
