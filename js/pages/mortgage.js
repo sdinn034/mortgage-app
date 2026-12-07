@@ -12,6 +12,7 @@ import {
 } from '../ui.js';
 import { TRACK_KINDS, METHODS, trackStatus, balanceProjection, simulatePrepayment, isTrackValid } from '../mortgage.js';
 import { lineChart } from '../charts.js';
+import { pdfToPages, parseBankReport, matchTracks } from '../bankreport.js';
 
 let simState = { trackId: '', amount: '' };
 
@@ -36,6 +37,7 @@ function emptyHTML() {
         <button class="choice-btn" data-click="newBalance">
           ${icon('edit', 24)}<b>רק יתרה כוללת</b><small>מעתיקים מדי פעם את היתרה מאפליקציית הבנק. בלי חישובים.</small>
         </button>
+        ${pdfPickerBtn('choice-btn', `${icon('upload', 24)}<b>יש לי דוח יתרות מהבנק (PDF)</b><small>האפליקציה קוראת את הדוח ויוצרת את המסלולים לבד. הקובץ נקרא רק במכשיר שלך.</small>`)}
       </div>
     </div>`;
 }
@@ -66,6 +68,7 @@ function tracksHTML(d) {
           <span class="small">${pct(L.paidPct, 0)} מהקרן נפרע</span>
         </div>
       </div>
+      ${payoffNote(d)}
       <dl class="kv cols">
         <div><dt>החזר חודשי</dt><dd>${money(L.monthlyPayment, { approx: true })}</dd></div>
         <div><dt>סיום</dt><dd>${esc(fmtMonthYear(L.endDate))}</dd></div>
@@ -83,7 +86,7 @@ function tracksHTML(d) {
       <button class="track" data-click="editTrack" data-id="${esc(t.id)}">
         <span class="track-head">
           <b>${esc(t.name || kind.label)}</b>
-          <span class="muted small">${esc(kind.label)} · ${esc(String(t.rate ?? '—'))}% · ${esc(METHODS[t.method] || METHODS.spitzer)}${st && st.linked ? ' · צמוד' : ''}</span>
+          <span class="muted small">${esc(kind.label)} · ${esc(String(t.rate ?? '—'))}% · ${esc(METHODS[t.method] || METHODS.spitzer)}${st && st.linked ? ' · צמוד' : ''}${t.bank && t.bank.nextRateChange && t.bank.nextRateChange >= todayISO() ? ` · שינוי ריבית ב-${esc(fmtDate(t.bank.nextRateChange))}` : ''}</span>
         </span>
         ${st ? `
           <span class="track-bal">${money(st.balance, { approx: true })}</span>
@@ -123,7 +126,7 @@ function tracksHTML(d) {
       <div class="card-head"><h3>${icon('info', 16)} על החישוב</h3></div>
       <p class="small muted">כל המספרים כאן הם <b>הערכה</b>. מסלולים צמודים מחושבים לפי הנחת מדד של
         <button class="link" data-click="editInflation">${esc(String(store.state.settings.inflation))}% בשנה</button>.
-        כשהריבית בפריים משתנה — עדכן את הריבית במסלול, והחישוב ימשיך מהיתרה של היום. לדיוק מקסימלי אפשר (לא חובה) להזין פעם בשנה את היתרות מהדוח השנתי של הבנק.</p>
+        כשהריבית בפריים משתנה — עדכן את הריבית במסלול, והחישוב ימשיך מהיתרה של היום. לדיוק מקסימלי אפשר (לא חובה) לטעון מדי פעם דוח יתרות מהבנק — <button class="link" data-click="balanceReport">עדכון לפי דוח</button>.</p>
     </div>
     ${d.manualHist.length ? manualListHTML(d) : ''}`;
 }
@@ -162,7 +165,7 @@ function manualHTML(d) {
       <div class="big-num">${money(last.remainingBalance)}</div>
       <span class="muted small">עודכן ${esc(timeAgo(last.date))} (${esc(fmtDate(last.date))})</span>
       ${h.length > 1 ? `<p class="small">ירדה ב-${money(Number(first.remainingBalance) - Number(last.remainingBalance))} מאז ${esc(fmtDate(first.date))}</p>` : ''}
-      <div class="row-actions"><button class="btn primary" data-click="newBalance">${icon('plus', 18)} עדכון יתרה</button></div>
+      <div class="row-actions"><button class="btn primary" data-click="newBalance">${icon('plus', 18)} עדכון יתרה</button>${pdfPickerBtn('btn ghost', `${icon('upload', 18)} טעינת דוח יתרות (PDF)`)}</div>
     </section>
     ${chart ? `<div class="card"><div class="card-head"><h3>היתרה לאורך זמן</h3></div>${chart}</div>` : ''}
     <div class="card info">${icon('sparkle', 18)}<p>רוצה שהיתרה תתעדכן לבד כל חודש? <button class="link" data-click="newTrack">הוסף את מסלולי המשכנתא</button> — פעם אחת, ומשם הכל אוטומטי.</p></div>
@@ -228,15 +231,131 @@ function openReportForm() {
   const tracks = store.state.mortgageTracks.filter(isTrackValid);
   const opts = { inflation: store.state.settings.inflation };
   openModal('עדכון לפי דוח יתרות', `
+    <div class="stack">
+      ${pdfPickerBtn('btn primary block', `${icon('upload', 18)} בחירת קובץ PDF מהבנק`)}
+      <p class="note">${icon('info', 14)} הדוח נקרא ומנותח בתוך המכשיר שלך בלבד — הקובץ לא נשלח לשום מקום. נתמך כרגע: "פירוט יתרות ועמלות פירעון מוקדם" של לאומי למשכנתאות.</p>
+    </div>
+    ${tracks.length ? `<details class="manual-report"><summary>או הזנה ידנית של היתרות</summary>
     <form class="stack" data-submit="saveReport">
-      <p class="note">${icon('info', 14)} לא חובה. מעתיקים מהדוח השנתי של הבנק (או מהאפליקציה שלו) את היתרה של כל מסלול — וההערכה ממשיכה מהמספרים האמיתיים. שדה ריק = ללא שינוי.</p>
+      <p class="note">${icon('info', 14)} מעתיקים מהדוח את היתרה של כל מסלול. שדה ריק = ללא שינוי.</p>
       ${field('נכון לתאריך', `<input type="date" name="date" value="${todayISO()}" required/>`)}
       ${tracks.map(t => {
         const est = trackStatus(t, todayISO(), opts);
         return field(t.name || TRACK_KINDS[t.kind]?.label || 'מסלול', moneyInput('b_' + t.id, '', `placeholder="${esc(String(est.balance))}"`), `הערכה נוכחית: ${money(est.balance, { approx: true })}`);
       }).join('')}
       <button type="submit" class="btn primary block">שמירה</button>
-    </form>`);
+    </form></details>` : ''}`);
+}
+
+/* ---------------- balance report from a PDF (parsed on the device) ---------------- */
+const pdfPickerBtn = (cls, inner) =>
+  `<label class="${cls} file-btn">${inner}<input type="file" accept="application/pdf,.pdf" multiple data-change="pickReport" hidden/></label>`;
+
+function payoffNote(d) {
+  const last = d.manualHist.filter(h => h.payoff).pop();
+  if (!last || d.manualHist[d.manualHist.length - 1] !== last) return '';
+  return `<p class="small muted">לפי דוח הבנק מ-${esc(fmtDate(last.date))}: לסילוק מלא ${money(last.payoff)}${last.fees ? ` + עמלות פירעון מוקדם ${money(last.fees)}` : ''}</p>`;
+}
+
+let review = null; // { report, targets: [trackId|'new'|'skip'], removeIds: Set, updateDetails }
+
+function openReview(report) {
+  const tracks = store.state.mortgageTracks;
+  const matched = matchTracks(report.rows, tracks);
+  review = {
+    report,
+    targets: matched.map(id => id || 'new'),
+    removeIds: new Set(),
+    updateDetails: true,
+  };
+  // existing tracks that nothing in the report points to: if the report brings new tracks,
+  // the old ones are most likely the same loan entered by hand → suggest removing them (avoids counting twice)
+  const untouched = tracks.filter(t => !review.targets.includes(t.id));
+  if (review.targets.includes('new')) untouched.forEach(t => review.removeIds.add(t.id));
+  openModal('דוח יתרות — בדיקה ואישור', `<div id="review-body">${reviewHTML()}</div>`, { wide: true });
+}
+
+function reviewHTML() {
+  const { report, targets, removeIds } = review;
+  const tracks = store.state.mortgageTracks;
+  const T = report.totals;
+  const trackOpts = (i) => options([
+    ['new', 'מסלול חדש'],
+    ...tracks.map(t => [t.id, 'עדכון: ' + (t.name || TRACK_KINDS[t.kind]?.label || 'מסלול')]),
+    ['skip', 'לא לייבא'],
+  ], targets[i]);
+  const rows = report.rows.map((r, i) => {
+    const t = r.track;
+    return `
+      <div class="rep-row ${targets[i] === 'skip' ? 'off' : ''}">
+        <div class="rep-head">
+          <b>${esc(t.name)}</b>
+          <span class="rep-bal">${money(r.balance)}</span>
+        </div>
+        <span class="muted small">${esc(TRACK_KINDS[t.kind].label)} · ${esc(String(t.rate))}% · ${esc(METHODS[t.method])} · מקורי ${money(t.amount)} · עד ${esc(fmtMonthYear(r.raw.endDate))}</span>
+        <span class="muted small">החזר ${money(r.payment)}${r.raw.indexation ? ` · מתוכה הצמדה ${money(r.raw.indexation)}` : ''}${r.nextRateChange ? ` · שינוי ריבית ב-${esc(fmtDate(r.nextRateChange))}` : ''}</span>
+        <select data-change="reviewTarget" data-i="${i}" aria-label="מה לעשות עם ${esc(t.name)}">${trackOpts(i)}</select>
+      </div>`;
+  }).join('');
+  const untouched = tracks.filter(t => !targets.includes(t.id));
+  return `
+    <div class="stack">
+      <p class="note">${icon('check', 14)} נקרא במכשיר בלבד · נכון ל-${esc(fmtDate(report.asOf))} · ${report.rows.length} מסלולים</p>
+      <dl class="kv cols">
+        <div><dt>יתרת קרן + הצמדה</dt><dd>${money(T.balance)}</dd></div>
+        <div><dt>לסילוק מלא היום</dt><dd>${money(T.payoff)}</dd></div>
+        <div><dt>עמלות פירעון מוקדם</dt><dd>${money(T.fees)}</dd></div>
+        <div><dt>החזר חודשי</dt><dd>${money(T.payment)}</dd></div>
+      </dl>
+      <div class="rep-list">${rows}</div>
+      ${untouched.length ? `
+        <div class="card muted-card">
+          <b class="small">מסלולים קיימים שלא מופיעים בדוח</b>
+          ${untouched.map(t => `<label class="check"><input type="checkbox" data-change="reviewRemove" data-id="${esc(t.id)}" ${removeIds.has(t.id) ? 'checked' : ''}/><span>להסיר את "${esc(t.name || TRACK_KINDS[t.kind]?.label || 'מסלול')}"</span></label>`).join('')}
+          <p class="note">אם הזנת בעבר את אותה משכנתא ידנית — כדאי להסיר, אחרת היא תיספר פעמיים.</p>
+        </div>` : ''}
+      ${targets.some(x => x !== 'new' && x !== 'skip') ? `<label class="check"><input type="checkbox" data-change="reviewDetails" ${review.updateDetails ? 'checked' : ''}/><span>לעדכן גם את פרטי המסלולים (ריבית, סכום, תאריכים) לפי הדוח</span></label>` : ''}
+      <button class="btn primary block" data-click="applyReview">${icon('check', 18)} אישור ועדכון</button>
+    </div>`;
+}
+
+function rerenderReview() { const b = document.getElementById('review-body'); if (b) b.innerHTML = reviewHTML(); }
+
+async function applyReview() {
+  const { report, targets, removeIds, updateDetails } = review;
+  const date = report.asOf || todayISO();
+  const opts = { inflation: store.state.settings.inflation };
+  closeModal();
+  let n = 0;
+  const touched = new Set();
+  for (const [i, r] of report.rows.entries()) {
+    const target = targets[i];
+    if (target === 'skip') continue;
+    n++;
+    const anchor = { date, balance: r.balance, source: 'pdf' };
+    const bank = { asOf: date, payoff: r.payoff, fees: r.fees, payment: r.payment, nextRateChange: r.nextRateChange || null };
+    if (target === 'new') {
+      await store.add('mortgageTracks', { ...r.track, anchors: [anchor], bank });
+    } else {
+      const old = store.state.mortgageTracks.find(t => t.id === target);
+      if (!old) continue;
+      touched.add(old.id);
+      const anchors = [...(old.anchors || []).filter(a => a.date !== date), anchor];
+      const details = updateDetails ? { ...r.track } : { bankRef: r.track.bankRef };
+      await store.update('mortgageTracks', old.id, { ...details, anchors, bank });
+    }
+  }
+  for (const id of removeIds) if (!touched.has(id)) await store.remove('mortgageTracks', id);
+  if (!n) return toast('לא יובא דבר');
+  // a dated total for the history chart (tracks that aren't in the report are estimated)
+  let total = report.rows.reduce((a, r, i) => a + (targets[i] === 'skip' ? 0 : r.balance), 0);
+  store.state.mortgageTracks.filter(t => isTrackValid(t) && !touched.has(t.id) && !removeIds.has(t.id) && !report.rows.some(r => r.ref === t.bankRef))
+    .forEach(t => { total += trackStatus(t, date, opts).balance; });
+  const hist = { date, remainingBalance: Math.round(total), payoff: report.totals.payoff, fees: report.totals.fees, note: 'לפי דוח יתרות (PDF)' };
+  const same = store.state.mortgageHistory.find(h => h.date === date && h.note === hist.note);
+  if (same) await store.update('mortgageHistory', same.id, hist); else await store.add('mortgageHistory', hist);
+  review = null;
+  toast(`עודכנו ${n} מסלולים לפי הדוח`);
 }
 
 /* ---------------- actions ---------------- */
@@ -294,6 +413,42 @@ Object.assign(actions, {
     toast('נמחק', { undo: () => store.set('mortgageHistory', id, data) });
   },
   balanceReport: () => openReportForm(),
+  async pickReport(input) {
+    const files = [...(input.files || [])];
+    input.value = '';
+    if (!files.length) return;
+    toast('קורא את הדוח…');
+    try {
+      const pages = [];
+      for (const f of files) {
+        if (f.size > 25 * 1024 * 1024) throw Object.assign(new Error('big'), { code: 'big' });
+        pages.push(...await pdfToPages(f));
+      }
+      const report = parseBankReport(pages);
+      if (!report || !report.rows.length) {
+        return toast('לא נמצא בקובץ דוח יתרות שאני מכיר. אפשר להזין את היתרות ידנית.', { kind: 'error' });
+      }
+      openReview(report);
+    } catch (e) {
+      console.error(e);
+      const msg = e && e.name === 'PasswordException' ? 'הקובץ מוגן בסיסמה — פתח אותו ושמור עותק בלי סיסמה'
+        : e && e.code === 'big' ? 'הקובץ גדול מדי' : 'לא הצלחתי לקרוא את הקובץ';
+      toast(msg, { kind: 'error' });
+    }
+  },
+  reviewTarget: (el) => {
+    const i = Number(el.dataset.i);
+    const prev = review.targets[i];
+    // one existing track can receive only one row
+    if (el.value !== 'new' && el.value !== 'skip') review.targets = review.targets.map((t, j) => (j !== i && t === el.value ? 'new' : t));
+    review.targets[i] = el.value;
+    if (el.value !== 'new' && el.value !== 'skip') review.removeIds.delete(el.value);
+    if (prev !== 'new' && prev !== 'skip' && review.targets.includes('new')) review.removeIds.add(prev);
+    rerenderReview();
+  },
+  reviewRemove: (el) => { if (el.checked) review.removeIds.add(el.dataset.id); else review.removeIds.delete(el.dataset.id); },
+  reviewDetails: (el) => { review.updateDetails = el.checked; },
+  applyReview: () => applyReview(),
   async saveReport(form) {
     const f = readForm(form);
     if (!f.date) return toast('נא לבחור תאריך');

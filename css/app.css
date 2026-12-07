@@ -441,3 +441,15 @@ details.collapsible[open] summary { margin-bottom: 12px; }
 .delta small { font-weight: 500; font-size: 12.5px; color: var(--muted); }
 
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* ---------- bank report review ---------- */
+.rep-list { display: flex; flex-direction: column; gap: 10px; }
+.rep-row { display: flex; flex-direction: column; gap: 4px; padding: 12px; border: 1px solid var(--border); border-radius: 14px; min-width: 0; }
+.rep-row.off { opacity: .55; }
+.rep-row select { margin-top: 6px; }
+.rep-head { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
+.rep-bal { font-weight: 800; font-size: 17px; white-space: nowrap; }
+.manual-report { margin-top: 16px; }
+.manual-report > summary { cursor: pointer; color: var(--muted); font-size: 14px; padding: 6px 0; }
+.manual-report > form { margin-top: 10px; }
+.choice-btn.file-btn { cursor: pointer; }

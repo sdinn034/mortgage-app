@@ -6,7 +6,7 @@ import { actions } from '../actions.js';
 import { esc, icon, toast, confirmDialog, todayISO } from '../ui.js';
 import { download } from './money.js';
 
-export const APP_VERSION = '2.0.0';
+export const APP_VERSION = '2.1.0';
 const TYPE_NAMES = { expense: 'הוצאות', income: 'הכנסות', external: 'חיצוני', purchase: 'עלויות רכישה' };
 
 export default {
