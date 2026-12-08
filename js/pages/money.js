@@ -5,14 +5,17 @@ import { store, TYPE_LABEL, runRecurring } from '../store.js';
 import { actions } from '../actions.js';
 import {
   esc, money, icon, fmtDate, todayISO, thisMonth, monthName, openModal, closeModal, toast,
-  confirmDialog, readForm, options, field, moneyInput, emptyState, toDate, fmtMonthYear,
+  confirmDialog, readForm, options, field, moneyInput, emptyState, toDate, fmtMonthYear, haptic, countUp,
 } from '../ui.js';
-import { barChart } from '../charts.js';
+import { barChart, donut } from '../charts.js';
+import { catStyle } from '../cats.js';
 import { dateFor, nextYm } from '../recurring.js';
 
 const TYPES = ['expense', 'income', 'external'];
-const TYPE_ICON = { income: 'arrowDown', expense: 'arrowUp', external: 'swap' };
 let filter = { q: '', type: '', category: '', month: '' };
+let sort = { key: 'date', dir: -1 };
+let tableRows = 100;
+const isDesktop = () => typeof matchMedia !== 'undefined' && matchMedia('(min-width: 960px)').matches;
 let reportYear = String(new Date().getFullYear());
 let monthsShown = 4;
 
@@ -20,16 +23,61 @@ const sum = (a) => a.reduce((s, t) => s + (Number(t.amount) || 0), 0);
 const amountClass = (type) => type === 'income' ? 'pos' : type === 'external' ? 'ext' : 'neg';
 
 /* ---------------- shared row ---------------- */
+export function catIcon(category, type, size = 18) {
+  const c = catStyle(category, type);
+  return `<span class="txn-ic cat" style="--cc:${c.color}">${icon(c.icon, size)}</span>`;
+}
+const signed = (t) => (t.type === 'expense' ? -t.amount : t.amount);
+
+/** A transaction row. On phones it can be swiped to reveal duplicate / delete. */
 export function txnRow(t) {
   return `
-    <button class="txn" data-click="editTxn" data-id="${esc(t.id)}">
-      <span class="txn-ic ${amountClass(t.type)}">${icon(TYPE_ICON[t.type] || 'wallet', 18)}</span>
+    <div class="swipe">
+      <div class="swipe-acts" aria-hidden="true">
+        <button class="sa-dup" data-click="dupTxn" data-id="${esc(t.id)}" tabindex="-1">${icon('copy', 18)}<span>שכפול</span></button>
+        <button class="sa-del" data-click="delTxn" data-id="${esc(t.id)}" tabindex="-1">${icon('trash', 18)}<span>מחיקה</span></button>
+      </div>
+      ${txnButton(t)}
+    </div>`;
+}
+function txnButton(t) {
+  return `
+    <button class="txn swipe-fg" data-click="editTxn" data-id="${esc(t.id)}">
+      ${catIcon(t.category, t.type)}
       <span class="txn-main">
         <span class="txn-cat">${esc(t.category || '—')}${t.recurringId || t.recurring ? `<span class="tag" title="תנועה קבועה">${icon('repeat', 12)}</span>` : ''}</span>
         <span class="txn-sub">${esc(fmtDate(t.date))}${t.description ? ' · ' + esc(t.description) : ''}</span>
       </span>
-      <span class="txn-amt ${amountClass(t.type)}">${money(t.type === 'income' ? t.amount : t.type === 'expense' ? -t.amount : t.amount)}</span>
+      <span class="txn-amt ${amountClass(t.type)}">${money(signed(t))}</span>
     </button>`;
+}
+
+/* desktop: a sortable table */
+function tableHTML(data) {
+  const cmp = {
+    date: (a, b) => (a.date || '').localeCompare(b.date || ''),
+    category: (a, b) => String(a.category || '').localeCompare(String(b.category || ''), 'he'),
+    description: (a, b) => String(a.description || '').localeCompare(String(b.description || ''), 'he'),
+    amount: (a, b) => signed(a) - signed(b),
+  }[sort.key];
+  const rows = [...data].sort((a, b) => cmp(a, b) * sort.dir || (b.date || '').localeCompare(a.date || ''));
+  const th = (k, l, cls = '') => `<th class="${cls}" aria-sort="${sort.key === k ? (sort.dir > 0 ? 'ascending' : 'descending') : 'none'}">
+    <button data-click="txnSort" data-k="${k}">${l}<span class="sort-ar">${sort.key === k ? (sort.dir > 0 ? '▲' : '▼') : ''}</span></button></th>`;
+  const more = rows.length > tableRows ? `<button class="btn ghost block" data-click="txnMoreRows">הצג עוד (${rows.length - tableRows})</button>` : '';
+  return `
+    <div class="card table-card">
+      <table class="tx-table">
+        <thead><tr>${th('date', 'תאריך')}${th('category', 'קטגוריה')}${th('description', 'הערה')}${th('amount', 'סכום', 'num-col')}</tr></thead>
+        <tbody>${rows.slice(0, tableRows).map(t => `
+          <tr data-click="editTxn" data-id="${esc(t.id)}" tabindex="0">
+            <td class="muted">${esc(fmtDate(t.date))}</td>
+            <td><span class="cell-cat">${catIcon(t.category, t.type, 15)}${esc(t.category || '—')}${t.recurringId || t.recurring ? `<span class="tag" title="תנועה קבועה">${icon('repeat', 12)}</span>` : ''}</span></td>
+            <td class="muted cell-desc">${esc(t.description || '')}</td>
+            <td class="num-col txn-amt ${amountClass(t.type)}">${money(signed(t))}</td>
+          </tr>`).join('')}
+        </tbody>
+      </table>
+    </div>${more}`;
 }
 
 /* ---------------- page ---------------- */
@@ -82,6 +130,7 @@ function listHTML() {
 function listBody() {
   const data = filtered();
   if (!data.length) return `<div class="card">${emptyState('search', 'לא נמצאו תנועות לסינון הזה', `<button class="btn ghost" data-click="txnClear">נקה סינון</button>`)}</div>`;
+  if (isDesktop()) return tableHTML(data);
   const groups = new Map();
   data.forEach(t => { const k = (t.date || '').slice(0, 7) || '—'; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(t); });
   const ext = store.state.settings.externalAsIncome;
@@ -102,6 +151,8 @@ function rerenderList() { const el = document.getElementById('txn-list'); if (el
 Object.assign(actions, {
   txnSearch: (el) => { filter.q = el.value; rerenderList(); },
   txnMore: () => { monthsShown += 6; rerenderList(); },
+  txnMoreRows: () => { tableRows += 200; rerenderList(); },
+  txnSort: (el) => { const k = el.dataset.k; sort = { key: k, dir: sort.key === k ? -sort.dir : (k === 'date' || k === 'amount' ? -1 : 1) }; rerenderList(); },
   txnType: (el) => { filter.type = el.dataset.v; filter.category = ''; actions._rerender(); },
   txnCat: (el) => { filter.category = el.value; rerenderList(); },
   txnMonth: (el) => { filter.month = el.value; rerenderList(); },
@@ -165,6 +216,7 @@ Object.assign(actions, {
       return;
     }
     await store.add('transactions', data);
+    haptic();
     toast('נוסף');
   },
   dupTxn(el) {
@@ -177,6 +229,7 @@ Object.assign(actions, {
     const t = store.state.transactions.find(x => x.id === el.dataset.id);
     if (!t) return;
     closeModal();
+    haptic(18);
     await store.remove('transactions', t.id);
     // a generated occurrence must not come back next time the generator runs
     const rule = t.recurringId && store.state.recurring.find(r => r.id === t.recurringId);
@@ -204,13 +257,32 @@ function reportsHTML() {
   const months = Array.from({ length: 12 }, (_, i) => {
     const k = `${reportYear}-${String(i + 1).padStart(2, '0')}`;
     const mt = yTx.filter(t => t.date.startsWith(k));
-    return { label: monthName(i, 'short').replace('׳', ''), values: [sum(mt.filter(t => t.type === 'income')), sum(mt.filter(t => t.type === 'expense'))] };
+    return { label: monthName(i, 'short').replace('׳', ''), short: String(i + 1), current: k === thisMonth(), values: [sum(mt.filter(t => t.type === 'income')), sum(mt.filter(t => t.type === 'expense'))] };
   });
   const activeMonths = months.filter(m => m.values[0] || m.values[1]).length || 1;
-  const cat = {};
-  yTx.filter(t => t.type === 'expense').forEach(t => { cat[t.category || 'אחר'] = (cat[t.category || 'אחר'] || 0) + Number(t.amount || 0); });
+  const byCat = (list) => { const o = {}; list.filter(t => t.type === 'expense').forEach(t => { o[t.category || 'אחר'] = (o[t.category || 'אחר'] || 0) + Number(t.amount || 0); }); return o; };
+  const cat = byCat(yTx);
   const catRows = Object.entries(cat).sort((a, b) => b[1] - a[1]);
-  const maxCat = catRows.length ? catRows[0][1] : 1;
+  // donut: top 6, the rest grouped
+  const top = catRows.slice(0, 6), rest = catRows.slice(6).reduce((a, [, v]) => a + v, 0);
+  const segs = [...top.map(([c, v]) => ({ label: c, value: v, color: catStyle(c, 'expense').color })), ...(rest ? [{ label: 'שאר', value: rest, color: '#94A3B8' }] : [])];
+
+  // last full month vs the one before it
+  const now = thisMonth();
+  const lastFull = reportYear === now.slice(0, 4) ? prevYm(now) : `${reportYear}-12`;
+  const prevFull = prevYm(lastFull);
+  const a = byCat(tx.filter(t => (t.date || '').startsWith(lastFull))), b = byCat(tx.filter(t => (t.date || '').startsWith(prevFull)));
+  const cmpCats = [...new Set([...Object.keys(a), ...Object.keys(b)])].map(c => ({ c, now: a[c] || 0, before: b[c] || 0 }))
+    .sort((x, y) => Math.max(y.now, y.before) - Math.max(x.now, x.before)).slice(0, 8);
+  const totNow = Object.values(a).reduce((s, v) => s + v, 0), totBefore = Object.values(b).reduce((s, v) => s + v, 0);
+  const change = (n, p) => {
+    if (!p && !n) return '';
+    if (!p) return `<span class="chg up">חדש</span>`;
+    const d = ((n - p) / p) * 100;
+    if (Math.abs(d) < 1) return `<span class="chg same">ללא שינוי</span>`;
+    return `<span class="chg ${d > 0 ? 'up' : 'down'}">${d > 0 ? '↑' : '↓'}${Math.abs(d).toFixed(0)}%</span>`;
+  };
+  const mName = (ym) => monthName(Number(ym.slice(5, 7)) - 1);
   const allInc = sum(tx.filter(t => t.type === 'income')), allExp = sum(tx.filter(t => t.type === 'expense')), allExt = sum(tx.filter(t => t.type === 'external'));
 
   return `
@@ -219,23 +291,44 @@ function reportsHTML() {
       <select data-change="reportYear" aria-label="שנה">${options(years, reportYear)}</select>
     </div>
     <div class="stats-4">
-      <div class="stat"><span>הכנסות</span><b class="pos">${money(inc)}</b></div>
-      <div class="stat"><span>הוצאות</span><b class="neg">${money(exp)}</b></div>
-      <div class="stat"><span>חיצוני</span><b class="ext">${money(xt)}</b></div>
-      <div class="stat"><span>נטו${ext ? ' (כולל חיצוני)' : ''}</span><b class="${net >= 0 ? 'pos' : 'neg'}">${money(net)}</b></div>
+      <div class="stat"><span>הכנסות</span><b class="pos">${countUp(money(inc))}</b></div>
+      <div class="stat"><span>הוצאות</span><b class="neg">${countUp(money(exp))}</b></div>
+      <div class="stat"><span>חיצוני</span><b class="ext">${countUp(money(xt))}</b></div>
+      <div class="stat"><span>נטו${ext ? ' (כולל חיצוני)' : ''}</span><b class="${net >= 0 ? 'pos' : 'neg'}">${countUp(money(net))}</b></div>
     </div>
     <div class="card">
       <div class="card-head"><h3>חודש אחר חודש</h3><span class="muted small">ממוצע הוצאה חודשית ${money(exp / activeMonths)}</span></div>
       ${barChart(months, { colors: ['var(--pos)', 'var(--neg)'], names: ['הכנסות', 'הוצאות'] })}
     </div>
+    <div class="report-grid">
     ${catRows.length ? `
     <div class="card">
-      <div class="card-head"><h3>לאן הלך הכסף</h3><span class="muted small">הוצאות ${esc(reportYear)}</span></div>
-      <div class="bars">
-        ${catRows.map(([c, v]) => `
-          <div class="hbar"><span class="hbar-l">${esc(c)}</span><span class="hbar-track"><i style="width:${(v / maxCat) * 100}%"></i></span><span class="hbar-v">${money(v)}</span></div>`).join('')}
+      <div class="card-head"><h3>${icon('pie', 18)} לאן הלך הכסף</h3><span class="muted small">הוצאות ${esc(reportYear)}</span></div>
+      <div class="donut-wrap">
+        ${donut(segs, { center: money(exp), sub: 'סה״כ' })}
+        <ul class="donut-legend">
+          ${catRows.map(([c, v]) => `
+            <li>${catIcon(c, 'expense', 14)}<span class="dl-name">${esc(c)}</span><span class="dl-pct">${((v / exp) * 100).toFixed(0)}%</span><span class="dl-val">${money(v)}</span></li>`).join('')}
+        </ul>
       </div>
     </div>` : ''}
+    ${cmpCats.length ? `
+    <div class="card">
+      <div class="card-head"><h3>${icon('swap', 18)} ${esc(mName(lastFull))} מול ${esc(mName(prevFull))}</h3>${change(totNow, totBefore)}</div>
+      <div class="cmp-list">
+        <div class="cmp-row cmp-head"><span></span><span>${esc(mName(prevFull))}</span><span>${esc(mName(lastFull))}</span><span></span></div>
+        ${cmpCats.map(r => `
+          <div class="cmp-row">
+            <span class="cmp-cat">${catIcon(r.c, 'expense', 14)}${esc(r.c)}</span>
+            <span class="muted">${money(r.before)}</span>
+            <b>${money(r.now)}</b>
+            ${change(r.now, r.before)}
+          </div>`).join('')}
+        <div class="cmp-row cmp-total"><span>סה״כ הוצאות</span><span class="muted">${money(totBefore)}</span><b>${money(totNow)}</b><span></span></div>
+      </div>
+      <p class="note">${icon('info', 14)} ↑ = הוצאה גבוהה יותר מהחודש הקודם</p>
+    </div>` : ''}
+    </div>
     <div class="card">
       <div class="card-head"><h3>מתחילת הדרך</h3></div>
       <dl class="kv">
@@ -248,9 +341,10 @@ function reportsHTML() {
     <div class="row-actions end"><button class="btn ghost" data-click="exportCSV">${icon('download', 18)} ייצוא לאקסל (CSV)</button></div>`;
 }
 actions.reportYear = (el) => { reportYear = el.value; actions._rerender(); };
+function prevYm(ym) { const [y, m] = ym.split('-').map(Number); return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, '0')}`; }
 
 /* ---------------- recurring ---------------- */
-function nextOccurrence(r) {
+export function nextOccurrence(r) {
   const cur = thisMonth();
   let m = r.startMonth > cur ? r.startMonth : cur;
   for (let i = 0; i < 3; i++, m = nextYm(m)) {
@@ -279,10 +373,10 @@ function recurringHTML() {
         const next = r.active !== false ? nextOccurrence(r) : null;
         return `
         <button class="txn ${r.active === false ? 'paused' : ''}" data-click="editRule" data-id="${esc(r.id)}">
-          <span class="txn-ic ${amountClass(r.type)}">${icon(r.active === false ? 'pause' : 'repeat', 18)}</span>
+          ${r.active === false ? `<span class="txn-ic">${icon('pause', 18)}</span>` : catIcon(r.category, r.type)}
           <span class="txn-main">
             <span class="txn-cat">${esc(r.category)}${r.description ? ` <span class="muted">· ${esc(r.description)}</span>` : ''}</span>
-            <span class="txn-sub">${r.active === false ? 'מושהה' : `כל ${esc(r.day)} בחודש${next ? ' · הבא: ' + esc(fmtDate(next)) : ''}`}${r.endMonth ? ` · עד ${esc(fmtMonthYear(r.endMonth + '-01'))}` : ''}</span>
+            <span class="txn-sub">${r.active === false ? 'מושהה' : `${icon('repeat', 11)} כל ${esc(r.day)} בחודש${next ? ' · הבא: ' + esc(fmtDate(next)) : ''}`}${r.endMonth ? ` · עד ${esc(fmtMonthYear(r.endMonth + '-01'))}` : ''}</span>
           </span>
           <span class="txn-amt ${amountClass(r.type)}">${money(r.amount)}</span>
         </button>`;

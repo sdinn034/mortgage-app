@@ -12,6 +12,8 @@ js/store.js         נתונים חיים מ-Firebase + המרה חד-פעמית
 js/mortgage.js      מנוע חישוב משכנתא (מסלולים, שפיצר/קרן שווה, הצמדה, פירעון מוקדם)
 js/recurring.js     תנועות קבועות שנרשמות אוטומטית כל חודש
 js/bankreport.js    קריאת דוח יתרות PDF מהבנק — במכשיר בלבד (pdf.js ב-js/vendor/pdfjs)
+js/cats.js          אייקון וצבע לכל קטגוריה
+js/gestures.js      החלקה על תנועה ומשיכה לרענון (בטלפון)
 js/pages/*.js       המסכים: ראשי, כסף, משכנתא, נכס, הגדרות
 js/vendor/firebase.js  ספריית Firebase ארוזה בתוך האפליקציה (לא נטענת מגוגל)
 fonts/              הגופן Heebo, שמור מקומית

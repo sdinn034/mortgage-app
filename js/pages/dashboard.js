@@ -3,9 +3,10 @@
    ============================================================ */
 import { store } from '../store.js';
 import { actions } from '../actions.js';
-import { esc, money, pct, icon, fmtDate, fmtMonthYear, thisMonth, timeAgo, daysSince, durationHe } from '../ui.js';
-import { ring } from '../charts.js';
-import { txnRow, openTxnForm } from './money.js';
+import { esc, money, pct, icon, fmtDate, fmtMonthYear, thisMonth, timeAgo, daysSince, durationHe, todayISO, toDate, countUp } from '../ui.js';
+import { ring, sparkline } from '../charts.js';
+import { txnRow, openTxnForm, nextOccurrence, catIcon } from './money.js';
+import { balanceProjection } from '../mortgage.js';
 
 const sum = (a) => a.reduce((s, t) => s + (Number(t.amount) || 0), 0);
 
@@ -42,11 +43,11 @@ export default {
       <section class="hero">
         <div class="hero-main">
           <span class="hero-lbl">${d.equity != null ? 'ההון שלך בנכס' : 'שווי הנכס'}${approx && d.equity != null ? ' <span class="badge">הערכה</span>' : ''}</span>
-          <span class="hero-val">${money(d.equity != null ? d.equity : d.value, { approx: approx && d.equity != null })}</span>
+          <span class="hero-val">${countUp(money(d.equity != null ? d.equity : d.value, { approx: approx && d.equity != null }))}</span>
           ${d.equity != null && d.value ? `<span class="hero-sub">${pct((d.equity / d.value) * 100, 0)} מהנכס בבעלותך</span>` : ''}
         </div>
         ${d.loan ? ring(d.loan.paidPct, { label: 'נפרע', color: '#fff' }) : ''}
-        <div class="hero-row">
+        <div class="hero-row n${d.loan ? 3 : 2}">
           <div><span>שווי הנכס</span><b>${money(d.value)}</b></div>
           <div><span>יתרת משכנתא</span><b>${m ? money(m.balance, { approx }) : '—'}</b></div>
           ${d.loan ? `<div><span>החזר חודשי</span><b>${money(d.loan.monthlyPayment, { approx: true })}</b></div>` : ''}
@@ -63,9 +64,9 @@ export default {
       <div class="card">
         <div class="card-head"><h3>${esc(fmtMonthYear(cur + '-01'))}</h3><a class="link small" href="#/money">כל התנועות</a></div>
         <div class="stats-3 flat">
-          <div class="stat"><span>הכנסות</span><b class="pos">${money(inc)}</b></div>
-          <div class="stat"><span>הוצאות</span><b class="neg">${money(exp)}</b></div>
-          <div class="stat"><span>נטו</span><b class="${net >= 0 ? 'pos' : 'neg'}">${money(net)}</b></div>
+          <div class="stat"><span>הכנסות</span><b class="pos">${countUp(money(inc))}</b></div>
+          <div class="stat"><span>הוצאות</span><b class="neg">${countUp(money(exp))}</b></div>
+          <div class="stat"><span>נטו</span><b class="${net >= 0 ? 'pos' : 'neg'}">${countUp(money(net))}</b></div>
         </div>
         ${xt ? `<p class="muted small">+ ${money(xt)} כספים חיצוניים החודש</p>` : ''}
         <div class="quick">
@@ -75,10 +76,39 @@ export default {
         </div>
       </div>`;
 
+    /* ---------- coming up (recurring, next 14 days) ---------- */
+    const today = todayISO();
+    const soon = s.recurring.filter(r => r.active !== false)
+      .map(r => ({ r, date: nextOccurrence(r) }))
+      .filter(x => x.date && (toDate(x.date) - toDate(today)) / 86400000 <= 14)
+      .sort((a, b) => a.date.localeCompare(b.date)).slice(0, 4);
+    const inDays = (iso) => { const n = Math.round((toDate(iso) - toDate(today)) / 86400000); return n <= 0 ? 'היום' : n === 1 ? 'מחר' : `בעוד ${n} ימים`; };
+    const upcoming = soon.length ? `
+      <div class="card">
+        <div class="card-head"><h3>${icon('clock', 18)} בקרוב</h3><a class="link small" href="#/money/recurring">קבועות</a></div>
+        <div class="list compact">
+          ${soon.map(({ r, date }) => `
+            <div class="txn static">
+              ${catIcon(r.category, r.type)}
+              <span class="txn-main"><span class="txn-cat">${esc(r.category)}</span><span class="txn-sub">${esc(fmtDate(date))}</span></span>
+              <span class="soon-when ${inDays(date) === 'היום' || inDays(date) === 'מחר' ? 'hot' : ''}">${esc(inDays(date))}</span>
+              <span class="txn-amt ${r.type === 'income' ? 'pos' : r.type === 'external' ? 'ext' : 'neg'}">${money(r.type === 'expense' ? -r.amount : r.amount)}</span>
+            </div>`).join('')}
+        </div>
+      </div>` : '';
+
     /* ---------- mortgage summary ---------- */
+    let spark = '';
+    if (d.loan) {
+      const proj = balanceProjection(d.tracks, today, { inflation: s.settings.inflation });
+      spark = sparkline(proj.map(p => ({ x: p.date, y: p.balance })));
+    } else if (d.manualHist.length > 1) {
+      spark = sparkline(d.manualHist.map(h => ({ x: toDate(h.date), y: Number(h.remainingBalance) })));
+    }
     const mortgageCard = d.loan ? `
       <div class="card">
         <div class="card-head"><h3>${icon('bank', 18)} משכנתא</h3><a class="link small" href="#/mortgage">פירוט</a></div>
+        ${spark ? `<div class="spark-box"><div class="spark-lbl"><span class="muted small">יתרה היום</span><b>${money(d.mortgage.balance, { approx: true })}</b></div>${spark}<div class="spark-axis"><span>היום</span><span>${esc(fmtMonthYear(d.loan.endDate))}</span></div></div>` : ''}
         <dl class="kv">
           <div><dt>מסלולים</dt><dd>${d.loan.tracks.length}</dd></div>
           <div><dt>נותרו</dt><dd>${esc(durationHe(d.loan.monthsLeft))}</dd></div>
@@ -122,7 +152,7 @@ export default {
       ${onboarding}
       ${hero}
       <div class="dash-grid">
-        <div class="col">${month}${attention}${recentCard}</div>
+        <div class="col">${month}${upcoming}${attention}${recentCard}</div>
         <div class="col">${mortgageCard}${invest}</div>
       </div>`;
   },

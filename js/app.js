@@ -11,6 +11,7 @@ import mortgage from './pages/mortgage.js';
 import property from './pages/property.js';
 import settings from './pages/settings.js';
 import { openTxnForm } from './pages/money.js';
+import { initGestures } from './gestures.js';
 
 const PAGES = { home: dashboard, money, mortgage, property, settings };
 const NAV = [
@@ -59,13 +60,44 @@ function render(pageChanged) {
   $('#fab').hidden = route.page === 'settings';
   if (!store.ready) { main.innerHTML = skeleton(); return; }
   const y = window.scrollY;
-  main.innerHTML = `<div class="page ${pageChanged ? 'page-in' : ''}">${page.render(route.sub)}</div>`;
+  const animate = pageChanged || firstData;
+  firstData = false;
+  main.innerHTML = `<div class="page ${animate ? 'page-in' : ''}">${page.render(route.sub)}</div>`;
   page.mount && page.mount(main, route.sub);
+  if (animate) runCountUps(main);
   if (pageChanged) window.scrollTo(0, 0); else window.scrollTo(0, y);
 }
+let firstData = true;
 
+/* numbers "run" up to their value when a page appears */
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
+function runCountUps(root) {
+  if (reduceMotion.matches) return;
+  root.querySelectorAll('.countup .num').forEach(el => {
+    const txt = el.textContent;
+    const m = txt.match(/^([^\d]*)([\d,]+)(.*)$/);
+    if (!m) return;
+    const target = Number(m[2].replace(/,/g, ''));
+    if (!target || target < 10) return;
+    const t0 = performance.now(), dur = 700;
+    const fmt = new Intl.NumberFormat('he-IL', { maximumFractionDigits: 0 });
+    const step = (now) => {
+      const k = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - k, 3);
+      el.textContent = m[1] + fmt.format(Math.round(target * e)) + m[3];
+      if (k < 1 && el.isConnected) requestAnimationFrame(step); else el.textContent = txt;
+    };
+    requestAnimationFrame(step);
+  });
+}
+
+/* a loading placeholder shaped like the real page */
 function skeleton() {
-  return `<div class="page"><div class="skel tall"></div><div class="grid-2"><div class="skel"></div><div class="skel"></div></div><div class="skel"></div><div class="skel"></div></div>`;
+  const row = `<div class="sk-row"><i class="sk-ic"></i><span><i class="sk-line w60"></i><i class="sk-line w30"></i></span><i class="sk-line w20"></i></div>`;
+  return `<div class="page skeleton">
+    <div class="skel tall"></div>
+    <div class="sk-card"><i class="sk-line w40"></i><div class="sk-stats"><i></i><i></i><i></i></div></div>
+    <div class="sk-card"><i class="sk-line w30"></i>${row}${row}${row}${row}</div>
+  </div>`;
 }
 
 function renderShell(user) {
@@ -164,6 +196,37 @@ actions.closeModal = closeModal;
 actions._rerender = () => render(false);
 actions.go = (el) => go(el.dataset.page, el.dataset.sub || '');
 
+/* ---------- FAB: hide while scrolling down, show when scrolling up ---------- */
+let lastY = 0;
+window.addEventListener('scroll', () => {
+  const y = window.scrollY;
+  const fab = document.getElementById('fab');
+  if (fab) fab.classList.toggle('fab-hide', y > lastY + 4 && y > 120);
+  if (y < lastY - 4 || y < 120) fab && fab.classList.remove('fab-hide');
+  document.querySelector('.topbar')?.classList.toggle('scrolled', y > 8);
+  lastY = y;
+}, { passive: true });
+
+/* ---------- keyboard shortcuts (computer) ---------- */
+export const SHORTCUTS = [
+  ['N', 'תנועה חדשה'], ['/', 'חיפוש תנועות'], ['1–4', 'מעבר בין המסכים'], ['Esc', 'סגירת חלון'],
+];
+document.addEventListener('keydown', e => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const tag = (e.target.tagName || '').toLowerCase();
+  // Enter on a focusable table row = click
+  if (e.key === 'Enter' && e.target.matches && e.target.matches('tr[data-click]')) { e.target.click(); return; }
+  if (['input', 'select', 'textarea'].includes(tag) || e.target.isContentEditable) return;
+  if (!store.state.user || document.querySelector('.modal-overlay, .confirm-overlay')) return;
+  const k = e.key.toLowerCase();
+  if (k === 'n' || k === 'מ') { e.preventDefault(); openTxnForm({ type: 'expense' }); }
+  else if (k === '/' || k === '.') {
+    e.preventDefault();
+    const focusSearch = () => document.querySelector('.search input')?.focus();
+    if (route.page === 'money' && !route.sub) focusSearch(); else { go('money'); setTimeout(focusSearch, 80); }
+  } else if (/^[1-4]$/.test(k)) go(NAV[Number(k) - 1].page);
+});
+
 let resizeT;
 window.addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(() => render(false), 250); });
 
@@ -197,6 +260,8 @@ export async function boot() {
     }
   });
   $('#fab').addEventListener('click', () => openTxnForm({ type: 'expense' }));
+  $('#top-add').addEventListener('click', () => openTxnForm({ type: 'expense' }));
+  initGestures({ onRefresh: () => new Promise(r => setTimeout(() => { location.reload(); r(); }, 350)) });
   $('#theme-toggle').addEventListener('click', () => {
     const dark = document.documentElement.dataset.theme === 'dark';
     store.saveSettings({ theme: dark ? 'light' : 'dark' });

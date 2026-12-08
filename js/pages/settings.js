@@ -6,7 +6,7 @@ import { actions } from '../actions.js';
 import { esc, icon, toast, confirmDialog, todayISO } from '../ui.js';
 import { download } from './money.js';
 
-export const APP_VERSION = '2.1.0';
+export const APP_VERSION = '2.2.0';
 const TYPE_NAMES = { expense: 'הוצאות', income: 'הכנסות', external: 'חיצוני', purchase: 'עלויות רכישה' };
 
 export default {
@@ -62,6 +62,15 @@ export default {
           <button class="btn ghost" data-click="exportJSON">${icon('download', 18)} הורדת גיבוי מלא (JSON)</button>
           <button class="btn ghost" data-click="exportCSV">${icon('file', 18)} ייצוא תנועות לאקסל (CSV)</button>
           <label class="btn ghost file-btn">${icon('upload', 18)} שחזור מגיבוי…<input type="file" accept=".json,application/json" data-change="importJSON" hidden/></label>
+        </div>
+      </div>
+
+      <div class="desktop-only">
+        <div class="section-head"><h2>קיצורי מקלדת</h2></div>
+        <div class="card">
+          <dl class="kv">
+            ${[['N', 'תנועה חדשה'], ['/', 'חיפוש תנועות'], ['1 – 4', 'מעבר בין המסכים'], ['Esc', 'סגירת חלון']].map(([k, l]) => `<div><dt>${l}</dt><dd><kbd>${k}</kbd></dd></div>`).join('')}
+          </dl>
         </div>
       </div>
 

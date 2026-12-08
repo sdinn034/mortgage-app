@@ -8,13 +8,15 @@ import { store } from '../store.js';
 import { actions } from '../actions.js';
 import {
   esc, money, pct, icon, fmtDate, fmtMonthYear, todayISO, openModal, closeModal, toast, confirmDialog,
-  readForm, options, field, moneyInput, emptyState, durationHe, timeAgo, toDate,
+  readForm, options, field, moneyInput, emptyState, durationHe, timeAgo, toDate, countUp, haptic,
 } from '../ui.js';
 import { TRACK_KINDS, METHODS, trackStatus, balanceProjection, simulatePrepayment, isTrackValid } from '../mortgage.js';
 import { lineChart } from '../charts.js';
 import { pdfToPages, parseBankReport, matchTracks } from '../bankreport.js';
 
 let simState = { trackId: '', amount: '' };
+const KIND_COLOR = { prime: '#2563EB', fixed: '#16A34A', fixedLinked: '#D97706', variable: '#7C3AED', variableLinked: '#DB2777', other: '#64748B' };
+const kindColor = (t) => KIND_COLOR[t.kind] || KIND_COLOR.other;
 
 export default {
   title: 'משכנתא',
@@ -51,16 +53,24 @@ function tracksHTML(d) {
   const proj = balanceProjection(tracks, todayISO(), opts);
   const hist = d.manualHist.map(h => ({ x: toDate(h.date), y: Number(h.remainingBalance) }));
   const chart = proj.length > 1 ? lineChart([
-    ...(hist.length ? [{ points: hist, color: 'var(--c2)', dots: true, label: 'יתרות שהזנת' }] : []),
     { points: proj.map(p => ({ x: p.date, y: p.balance })), color: 'var(--accent)', area: true, label: 'תחזית' },
-  ], { yMinZero: true, xFormat: (x) => String(x.getFullYear()) }) : '';
+    ...(hist.length ? [{ points: hist, color: 'var(--c2)', dots: true, label: 'לפי דוחות / יתרות שהזנת' }] : []),
+  ], { yMinZero: true, xFormat: (x) => String(x.getFullYear()), markers: [{ x: toDate(todayISO()), label: 'היום' }] }) : '';
+
+  // how the balance splits between the tracks
+  const valid = L ? L.tracks : [];
+  const comp = L && valid.length > 1 ? `
+    <div class="comp">
+      <div class="comp-bar">${valid.map(st => { const t = tracks.find(x => x.id === st.id); return `<i style="width:${(st.balance / L.balance) * 100}%;background:${kindColor(t)}" title="${esc(t.name || '')}"></i>`; }).join('')}</div>
+      <div class="comp-legend">${valid.map(st => { const t = tracks.find(x => x.id === st.id); return `<span><i style="background:${kindColor(t)}"></i>${esc(t.name || TRACK_KINDS[t.kind]?.label || '')} <b>${((st.balance / L.balance) * 100).toFixed(0)}%</b></span>`; }).join('')}</div>
+    </div>` : '';
 
   const summary = L ? `
     <section class="card summary">
       <div class="summary-top">
         <div>
           <span class="muted small">יתרה כוללת <span class="badge">הערכה</span></span>
-          <div class="big-num">${money(L.balance, { approx: true })}</div>
+          <div class="big-num">${countUp(money(L.balance, { approx: true }))}</div>
           <span class="muted small">${L.reportedCount === L.tracks.length ? 'מבוסס על דוח יתרות ' + esc(fmtDate(d.mortgage.updated)) : L.reportedCount ? `${L.reportedCount} מתוך ${L.tracks.length} מסלולים לפי דוח` : 'מחושב מנתוני המסלולים'}</span>
         </div>
         <div class="paid">
@@ -68,6 +78,7 @@ function tracksHTML(d) {
           <span class="small">${pct(L.paidPct, 0)} מהקרן נפרע</span>
         </div>
       </div>
+      ${comp}
       ${payoffNote(d)}
       <dl class="kv cols">
         <div><dt>החזר חודשי</dt><dd>${money(L.monthlyPayment, { approx: true })}</dd></div>
@@ -83,9 +94,9 @@ function tracksHTML(d) {
     const st = isTrackValid(t) ? trackStatus(t, todayISO(), opts) : null;
     const kind = TRACK_KINDS[t.kind] || TRACK_KINDS.other;
     return `
-      <button class="track" data-click="editTrack" data-id="${esc(t.id)}">
+      <button class="track" data-click="editTrack" data-id="${esc(t.id)}" style="--kc:${kindColor(t)}">
         <span class="track-head">
-          <b>${esc(t.name || kind.label)}</b>
+          <b><i class="kind-dot"></i>${esc(t.name || kind.label)}</b>
           <span class="muted small">${esc(kind.label)} · ${esc(String(t.rate ?? '—'))}% · ${esc(METHODS[t.method] || METHODS.spitzer)}${st && st.linked ? ' · צמוד' : ''}${t.bank && t.bank.nextRateChange && t.bank.nextRateChange >= todayISO() ? ` · שינוי ריבית ב-${esc(fmtDate(t.bank.nextRateChange))}` : ''}</span>
         </span>
         ${st ? `
@@ -162,7 +173,7 @@ function manualHTML(d) {
   return `
     <section class="card summary">
       <span class="muted small">יתרת משכנתא</span>
-      <div class="big-num">${money(last.remainingBalance)}</div>
+      <div class="big-num">${countUp(money(last.remainingBalance))}</div>
       <span class="muted small">עודכן ${esc(timeAgo(last.date))} (${esc(fmtDate(last.date))})</span>
       ${h.length > 1 ? `<p class="small">ירדה ב-${money(Number(first.remainingBalance) - Number(last.remainingBalance))} מאז ${esc(fmtDate(first.date))}</p>` : ''}
       <div class="row-actions"><button class="btn primary" data-click="newBalance">${icon('plus', 18)} עדכון יתרה</button>${pdfPickerBtn('btn ghost', `${icon('upload', 18)} טעינת דוח יתרות (PDF)`)}</div>
@@ -355,6 +366,7 @@ async function applyReview() {
   const same = store.state.mortgageHistory.find(h => h.date === date && h.note === hist.note);
   if (same) await store.update('mortgageHistory', same.id, hist); else await store.add('mortgageHistory', hist);
   review = null;
+  haptic();
   toast(`עודכנו ${n} מסלולים לפי הדוח`);
 }
 

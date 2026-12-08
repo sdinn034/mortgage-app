@@ -102,6 +102,28 @@ const P = {
   layers: '<path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/>',
   pause: '<path d="M9 5v14M15 5v14"/>',
   play: '<path d="m7 4 13 8-13 8z"/>',
+  bolt: '<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>',
+  drop: '<path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z"/>',
+  flame: '<path d="M12 21a6 6 0 0 0 6-6c0-4-3-6-4-9-1 3-3 4-3 4s-1-2-1-4c-2 2-4 5-4 9a6 6 0 0 0 6 6z"/>',
+  shield: '<path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/>',
+  wrench: '<path d="M14.5 6.5a4 4 0 0 0 5 5L12 19a2 2 0 0 1-3-3l7.5-7.5"/><path d="m14.5 6.5 3-3a4 4 0 0 1 3 3l-3 3"/>',
+  hammer: '<path d="m14 7-9.5 9.5a2 2 0 0 0 3 3L17 10"/><path d="m12 5 3-3 6 6-3 3z"/>',
+  briefcase: '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M3 13h18"/>',
+  gift: '<rect x="3" y="8" width="18" height="4" rx="1"/><path d="M5 12v8h14v-8M12 8v12M12 8S10.5 3 8 4.5 9 8 12 8zM12 8s1.5-5 4-3.5S15 8 12 8z"/>',
+  users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6 6 0 0 1 3.5 6"/>',
+  sofa: '<path d="M4 11V8a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v3"/><path d="M2 13a2 2 0 0 1 4 0v2h12v-2a2 2 0 0 1 4 0v5H2z"/><path d="M5 18v2M19 18v2"/>',
+  scale: '<path d="M12 3v18M7 21h10M5 7h14"/><path d="m5 7-3 7a3 3 0 0 0 6 0zM19 7l-3 7a3 3 0 0 0 6 0z"/>',
+  percent: '<path d="M19 5 5 19"/><circle cx="7" cy="7" r="2.5"/><circle cx="17" cy="17" r="2.5"/>',
+  handshake: '<path d="m11 17 2 2a1.5 1.5 0 0 0 2-2l-3-3"/><path d="m14 14 2.5 2.5a1.5 1.5 0 0 0 2-2L14 10l-2 1a2 2 0 0 1-2.5-3L12 6h3l5 5M3 11l5-5h3"/><path d="M3 11l5.5 5.5a1.5 1.5 0 0 0 2-2"/>',
+  coins: '<circle cx="9" cy="9" r="6"/><path d="M15.1 9.6A6 6 0 1 1 9.6 15.1"/>',
+  tag: '<path d="M3 12V4a1 1 0 0 1 1-1h8l9 9-9 9z"/><circle cx="8" cy="8" r="1.5" fill="currentColor"/>',
+  key: '<circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3M15 8l2 2"/>',
+  dots: '<circle cx="5" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="19" cy="12" r="1.3" fill="currentColor"/>',
+  pie: '<path d="M21 12A9 9 0 1 1 12 3v9z"/><path d="M15 3.5A9 9 0 0 1 20.5 9H15z"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  refresh: '<path d="M20 11a8 8 0 0 0-14.5-4.5L3 9M3 4v5h5"/><path d="M4 13a8 8 0 0 0 14.5 4.5L21 15M21 20v-5h-5"/>',
+  keyboard: '<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>',
+  sort: '<path d="M8 4v16M4 8l4-4 4 4M16 20V4M20 16l-4 4-4-4"/>',
 };
 export function icon(name, size = 20, cls = '') {
   return `<svg class="ic ${cls}" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[name] || ''}</svg>`;
@@ -198,5 +220,13 @@ export function moneyInput(name, value, attrs = '') {
 }
 
 export function emptyState(ic, text, btnHTML = '') {
-  return `<div class="empty">${icon(ic, 36)}<p>${esc(text)}</p>${btnHTML}</div>`;
+  return `<div class="empty">
+    <div class="empty-art" aria-hidden="true"><i></i><i></i><i></i><span>${icon(ic, 34)}</span></div>
+    <p>${esc(text)}</p>${btnHTML}</div>`;
 }
+
+/** Short vibration on supporting phones (Android). Silently ignored elsewhere. */
+export function haptic(ms = 12) { try { navigator.vibrate && navigator.vibrate(ms); } catch (e) {} }
+
+/** Wrap a money() value so it counts up when the page first appears. */
+export const countUp = (html) => `<span class="countup">${html}</span>`;

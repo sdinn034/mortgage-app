@@ -86,8 +86,8 @@ export function barChart(groups, { colors, names, height = 170 } = {}) {
     const start = cx - (bw * k + 2 * (k - 1)) / 2;
     return g.values.map((v, j) => {
       const h = Math.max(0, (H - T - B) - (Y(v) - T));
-      return `<rect x="${start + j * (bw + 2)}" y="${Y(v)}" width="${bw}" height="${h}" rx="3" fill="${colors[j]}"><title>${esc(g.label)} · ${esc(names ? names[j] : '')}: ${esc(moneyPlain(v))}</title></rect>`;
-    }).join('') + `<text x="${cx}" y="${H - 6}" text-anchor="middle" class="axis">${esc(g.label)}</text>`;
+      return `<rect class="bar" x="${start + j * (bw + 2)}" y="${Y(v)}" width="${bw}" height="${h}" rx="3" fill="${colors[j]}" style="transform-origin:0 ${H - B}px;animation-delay:${i * 30}ms"><title>${esc(g.label)} · ${esc(names ? names[j] : '')}: ${esc(moneyPlain(v))}</title></rect>`;
+    }).join('') + `<text x="${cx}" y="${H - 6}" text-anchor="middle" class="axis${g.current ? ' axis-now' : ''}">${esc(gw < 34 && g.short ? g.short : g.label)}</text>`;
   }).join('');
   const legend = names ? `<div class="legend">${names.map((n, j) => `<span><i style="background:${colors[j]}"></i>${esc(n)}</span>`).join('')}</div>` : '';
   return `${legend}<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" style="direction:ltr">${grid}${bars}</svg>`;
@@ -101,8 +101,44 @@ export function ring(pctValue, { size = 92, stroke = 9, color = 'var(--accent)',
     <svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" style="transform:rotate(-90deg)">
       <circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="var(--ring-bg)" stroke-width="${stroke}"/>
       <circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="${color}" stroke-width="${stroke}" stroke-linecap="round"
-        stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - v / 100)}" style="transition:stroke-dashoffset .8s var(--ease)"/>
+        class="ring-val" stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - v / 100)}" style="--c:${c}"/>
     </svg>
     <div class="ring-label"><b>${Math.round(v)}%</b><span>${esc(label)}</span></div>
   </div>`;
+}
+
+/** Donut chart. segments: [{label, value, color}] */
+export function donut(segments, { size = 168, stroke = 22, center = '', sub = '' } = {}) {
+  const total = segments.reduce((a, x) => a + x.value, 0) || 1;
+  const r = (size - stroke) / 2, c = 2 * Math.PI * r, gap = segments.length > 1 ? 2 : 0;
+  let acc = 0;
+  const arcs = segments.map((x, i) => {
+    const len = Math.max(0, (x.value / total) * c - gap);
+    const off = -acc;
+    acc += (x.value / total) * c;
+    return `<circle class="donut-seg" cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="${x.color}" stroke-width="${stroke}"
+      stroke-dasharray="${len} ${c - len}" stroke-dashoffset="${off}" style="animation-delay:${i * 60}ms"><title>${esc(x.label)}: ${esc(moneyPlain(x.value))}</title></circle>`;
+  }).join('');
+  return `<div class="donut" style="width:${size}px;height:${size}px">
+    <svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" style="transform:rotate(-90deg)" role="img">
+      <circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="var(--surface-2)" stroke-width="${stroke}"/>${arcs}
+    </svg>
+    <div class="donut-center"><b>${center}</b><span>${esc(sub)}</span></div>
+  </div>`;
+}
+
+/** Small trend line without axes. points: [{x:Date|number, y}] */
+export function sparkline(points, { width = 280, height = 56, color = 'var(--accent)' } = {}) {
+  if (!points || points.length < 2) return '';
+  const xs = points.map(p => +p.x), ys = points.map(p => p.y);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(0, ...ys), y1 = Math.max(...ys) || 1;
+  const X = (v) => 2 + ((v - x0) / ((x1 - x0) || 1)) * (width - 4);
+  const Y = (v) => 4 + (1 - (v - y0) / ((y1 - y0) || 1)) * (height - 8);
+  const d = points.map((p, i) => `${i ? 'L' : 'M'}${X(+p.x).toFixed(1)},${Y(p.y).toFixed(1)}`).join('');
+  const last = points[points.length - 1], first = points[0];
+  return `<svg class="spark" viewBox="0 0 ${width} ${height}" preserveAspectRatio="none" style="direction:ltr" aria-hidden="true">
+    <path d="${d}L${X(+last.x)},${height}L${X(+first.x)},${height}Z" fill="${color}" opacity=".12"/>
+    <path class="spark-line" d="${d}" fill="none" stroke="${color}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
+    <circle cx="${X(+first.x)}" cy="${Y(first.y)}" r="3.5" fill="${color}"/>
+  </svg>`;
 }
